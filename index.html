@@ -611,6 +611,7 @@
               <option value="Cafe">☕ Cafe / Brunch</option>
               <option value="西式">🥩 西式料理</option>
               <option value="火鍋">🍲 火鍋 / 雞煲</option>
+              <option value="自助餐">🏨 自助餐 / Buffet</option>
               <option value="東南亞">🌶️ 東南亞菜</option>
               <option value="中菜">🥢 中式粵菜</option>
               <option value="甜品">🍰 甜品烘焙</option>
@@ -1661,6 +1662,7 @@
               { value: 'Cafe', label: '☕ Cafe 咖啡 / 早午餐 Brunch', short: 'Cafe' },
               { value: '西式', label: '🥩 西式料理 (牛扒/意粉/Bistro)', short: '西式料理' },
               { value: '火鍋', label: '🍲 火鍋 / 放題 / 雞煲', short: '火鍋' },
+              { value: '自助餐', label: '🏨 自助餐 (Buffet / 半自助餐)', short: '自助餐' },
               { value: '東南亞', label: '🌶️ 東南亞菜 (泰國/越南/南洋)', short: '東南亞菜' },
               { value: '中菜', label: '🥢 中式粵菜 (小炒/點心/大牌檔/川菜)', short: '中式粵菜' },
               { value: '甜品', label: '🍰 甜品烘焙 (蛋糕/蛋撻/麵包/糖水)', short: '甜品烘焙' },
@@ -1686,6 +1688,7 @@
               { value: 'Cafe', label: '☕ Cafe / Brunch', short: 'Cafe' },
               { value: '西式', label: '🥩 西式料理', short: '西式料理' },
               { value: '火鍋', label: '🍲 火鍋 / 雞煲', short: '火鍋' },
+              { value: '自助餐', label: '🏨 自助餐 / Buffet', short: '自助餐' },
               { value: '東南亞', label: '🌶️ 東南亞菜', short: '東南亞菜' },
               { value: '中菜', label: '🥢 中式粵菜', short: '中式粵菜' },
               { value: '甜品', label: '🍰 甜品烘焙', short: '甜品烘焙' },
@@ -1738,6 +1741,7 @@
     };
 
     const cuisineFallbacks = {
+      '自助餐': 'https://images.unsplash.com/photo-1555244162-803834f70033?w=700&q=80',
       '日本': 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=700&q=80',
       'Cafe': 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=700&q=80',
       '西式': 'https://images.unsplash.com/photo-1544025162-d76694265947?w=700&q=80',
@@ -1807,6 +1811,7 @@
       'Cafe': ['cafe', '咖啡', 'brunch', '早午餐', 'coffee', 'espresso', 'roastery', '吐司', 'bagel', 'croissant', '牛角包', '輕食'],
       '西式': ['西式', '西餐', '牛扒', 'steak', '意粉', 'pasta', 'pizza', '薄餅', 'bistro', '法國', '法式', '意大利', '西班牙', '地中海', 'tapas', '歐陸'],
       '火鍋': ['火鍋', '打邊爐', '放題', '雞煲', '酸菜魚', '烤魚', '鍋物', 'hotpot', '麻辣鍋', '壽喜燒'],
+      '自助餐': ['自助餐', 'buffet', '半自助餐', 'semi-buffet', '任食海鮮', '酒店自助餐'],
       '東南亞': ['東南亞', '泰國', '泰菜', '越南', '越式', '馬來西亞', '大馬', '星馬', '新加坡', '印尼', '南洋', '海南雞', 'pho', 'thai', 'vietnamese', 'laksa', '冬蔭功', '印度', '咖喱'],
       '中菜': ['中菜', '中式', '粵菜', '廣東', '小炒', '點心', '大牌檔', '大排檔', '川菜', '四川', '上海', '京川滬', '潮州', '茶樓', '飲茶', '燒味', '片皮鴨', '順德'],
       '甜品': ['甜品', '烘焙', '蛋糕', '蛋撻', '麵包', '糖水', '雪糕', 'gelato', 'cake', 'bakery', 'dessert', 'pastry', '窩夫', 'waffle', 'pancake', '班戟', '可麗露', '麻糬', '茶飲', '手搖'],
@@ -2584,12 +2589,20 @@
       if (targetCuisines.length > 0) {
         const cleanCuisine = String(item.cuisine || '').toLowerCase();
         const cleanName = String(item.restaurant_name || '').toLowerCase();
+        const cleanCaption = String(item.caption || '').toLowerCase();
+        const cleanMustTry = String(item.must_try || '').toLowerCase();
         const matchedAnyCuisine = targetCuisines.some(cTarget => {
           const cuisineKeywords = CUISINE_SYNONYM_MAP[cTarget] || [cTarget.toLowerCase()];
-          return cuisineKeywords.some(kw => {
+          const baseMatch = cuisineKeywords.some(kw => {
             const k = kw.toLowerCase();
             return cleanCuisine.includes(k) || cleanName.includes(k);
           });
+          if (baseMatch) return true;
+          if (cTarget === '自助餐') {
+            return cleanCaption.includes('自助餐') || cleanCaption.includes('buffet') ||
+                   cleanMustTry.includes('自助餐') || cleanMustTry.includes('buffet');
+          }
+          return false;
         });
         if (!matchedAnyCuisine) return false;
       }

@@ -1053,6 +1053,7 @@
 
     let rtdb = null;
     let globalClicksMap = {};
+    let weeklyClicksMap = {};
     const knownBrokenInFirebase = new Set();
 
     try {
@@ -1802,6 +1803,7 @@
       '西貢': ['西貢', '清水灣', 'sai kung'],
       '澳門': ['澳門', '氹仔', '路氹', '路環', '官也街', 'macau', 'macao'],
       '台北': ['台北', '台灣', 'taipei', 'taiwan'],
+      '曼谷': ['曼谷', 'bangkok'],
       '深圳': ['深圳', 'shenzhen'],
       '日本': ['東京', '大阪', '京都', '日本', '橫濱', '福岡', '北海道', '沖繩', 'tokyo', 'osaka', 'kyoto', 'japan']
     };
@@ -1957,7 +1959,8 @@
       const isFav = savedFavorites.has(String(item.id));
       const widthClass = isGrid ? 'w-full' : 'flex-none w-60 sm:w-64';
       const mainTitle = getPostMainTitle(item);
-      const viewsCount = (item.views !== undefined && item.views !== null) ? item.views : 0;
+      const rawViews = Math.max(Number(item.views) || 0, Number(item.weeklyViews) || 0);
+      const viewsCount = Number.isFinite(rawViews) && rawViews > 0 ? Math.floor(rawViews) : 0;
       const isChain = isChainNoMap(item);
       const safeId = escapeHtml(item.id);
       const safeName = escapeHtml(item.restaurant_name || '人氣餐廳');
@@ -2041,7 +2044,7 @@
               <span class="text-brand-yellow font-semibold text-[11px]">
                 💰 ${safePriceText}
               </span>
-              <span class="text-[10px] text-zinc-500">🔥 ${viewsCount} 次查看</span>
+              ${viewsCount > 0 ? `<span class="text-[10px] text-zinc-500">🔥 ${viewsCount} 次查看</span>` : ''}
             </div>
           </div>
         </div>
@@ -2075,8 +2078,10 @@
 
       updateUrlDeepLink(item.shortCode || item.id);
 
-      item.views = (item.views || 0) + 1;
+      item.views = (Number(item.views) || 0) + 1;
+      item.weeklyViews = (Number(item.weeklyViews) || 0) + 1;
       globalClicksMap[item.id] = item.views;
+      weeklyClicksMap[item.id] = item.weeklyViews;
 
       if (rtdb && item.id) {
         rtdb.ref('restaurant_clicks/' + item.id).transaction((currentClicks) => {
@@ -2198,7 +2203,7 @@
       '港島': ['中環', '上環', '灣仔', '銅鑼灣', '跑馬地', '天后', '鰂魚涌', '西環', '黃竹坑'],
       '九龍': ['尖沙咀', '佐敦', '旺角', '太子', '深水埗', '紅磡', '九龍城', '觀塘', '大角咀'],
       '新界': ['荃灣', '沙田', '元朗', '屯門', '大埔', '將軍澳', '西貢'],
-      '海外': ['澳門', '台北', '深圳', '日本']
+      '海外': ['澳門', '台北', '曼谷', '深圳', '日本']
     };
 
     function populateRandomDistrictOptions() {
@@ -2615,6 +2620,42 @@
       renderApp();
     }
 
+    function getTrendingTop10(validRestaurants) {
+      const selected = [];
+      const seen = new Set();
+      const pushList = (list) => {
+        for (const item of list) {
+          if (selected.length >= 10) break;
+          const key = String(item.id);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          selected.push(item);
+        }
+      };
+
+      const weeklyActive = validRestaurants
+        .filter(r => (Number(r.weeklyViews) || 0) > 0)
+        .sort((a, b) => (Number(b.weeklyViews) - Number(a.weeklyViews)) || ((Number(b.views) || 0) - (Number(a.views) || 0)));
+      pushList(weeklyActive);
+
+      if (selected.length < 10) {
+        const allTimeActive = validRestaurants
+          .filter(r => (Number(r.views) || 0) > 0)
+          .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0));
+        pushList(allTimeActive);
+      }
+
+      if (selected.length < 10) {
+        pushList(validRestaurants.filter(r => r.isEditorPick));
+      }
+
+      if (selected.length < 10) {
+        pushList(validRestaurants);
+      }
+
+      return selected.slice(0, 10);
+    }
+
     function renderApp() {
       updateFavBadge();
       updateMobileFilterBadge();
@@ -2664,7 +2705,7 @@
         if (editorSec) editorSec.classList.remove('hidden');
         if (newSec) newSec.classList.remove('hidden');
 
-        const top10 = [...validRestaurants].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10);
+        const top10 = getTrendingTop10(validRestaurants);
         const railLeader = document.getElementById('railLeaderboard');
         if (railLeader) railLeader.innerHTML = top10.map((item, idx) => createCard(item, idx, `#${idx + 1}`)).join('');
 
@@ -3050,7 +3091,8 @@
             occasion: enrichedOccasion,
             must_try: tempItem.must_try,
             isEditorPick: String(r.is_editor_pick).trim() === '1' || String(r.is_editor_pick).toLowerCase() === 'true',
-            views: globalClicksMap[uniqueId] !== undefined ? globalClicksMap[uniqueId] : 0,
+            views: Number(globalClicksMap[uniqueId]) || 0,
+            weeklyViews: Number(weeklyClicksMap[uniqueId]) || 0,
             caption: captionStr,
             url: postUrl,
             shortCode: code,
@@ -3089,12 +3131,26 @@
       if (window.location.protocol === 'file:') return;
 
       if (rtdb) {
-        rtdb.ref('restaurant_clicks').once('value').then(snapshot => {
-          globalClicksMap = snapshot.val() || {};
+        const last7DaysKeys = [0, -1, -2, -3, -4, -5, -6].map(offset => getHkDateString(offset));
+        Promise.all([
+          rtdb.ref('restaurant_clicks').once('value').then(s => s.val() || {}).catch(() => ({})),
+          ...last7DaysKeys.map(dateKey =>
+            rtdb.ref(`daily_clicks/${dateKey}/by_id`).once('value').then(s => s.val() || {}).catch(() => ({}))
+          )
+        ]).then(([totalClicksVal, ...dailyByIdList]) => {
+          globalClicksMap = totalClicksVal || {};
+          const nextWeekly = {};
+          dailyByIdList.forEach(byIdMap => {
+            if (!byIdMap || typeof byIdMap !== 'object') return;
+            Object.entries(byIdMap).forEach(([id, cnt]) => {
+              const n = Number(cnt) || 0;
+              if (n > 0) nextWeekly[id] = (nextWeekly[id] || 0) + n;
+            });
+          });
+          weeklyClicksMap = nextWeekly;
           restaurants.forEach(item => {
-            if (globalClicksMap[item.id] !== undefined) {
-              item.views = globalClicksMap[item.id];
-            }
+            item.views = Number(globalClicksMap[item.id]) || 0;
+            item.weeklyViews = Number(weeklyClicksMap[item.id]) || 0;
           });
           renderApp();
         }).catch(err => console.log('讀取雲端點擊數提示:', err));
